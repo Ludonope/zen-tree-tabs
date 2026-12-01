@@ -20,6 +20,8 @@ one tidy branch.
   come along.
 - **See where you are.** Guide lines connect parents and children, and the branch
   leading to your current tab is highlighted.
+- **Close a whole branch.** Shift+click a tab's close button, or Shift+middle-click
+  the tab, to close it along with every tab under it.
 - **Tree menu.** Right-click a tab and open **Tree** to collapse, close a whole
   tree, nest a tab under the sibling above it, move it out of its parent, and more.
   The most common actions also have [keyboard shortcuts](#keyboard-shortcuts).
@@ -38,6 +40,7 @@ one tidy branch.
 ### Good to know
 
 - Closing a parent doesn't close its children: the first child takes its place.
+  Hold Shift while closing it to close the children too.
 - Pinned tabs and essentials are never part of a tree. Pinning a tab, or moving it
   into a folder, takes it out of its tree.
 - Each space has its own trees.

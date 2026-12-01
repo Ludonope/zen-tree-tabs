@@ -125,7 +125,9 @@ class ZenTreeTabs {
         break;
       case "mousedown":
       case "click":
-        this.#onTwistyMouse(event);
+        if (!this.#onShiftClose(event)) {
+          this.#onTwistyMouse(event);
+        }
         break;
     }
   }
@@ -225,6 +227,33 @@ class ZenTreeTabs {
   #isMirroredChange() {
     const active = Services.focus.activeWindow;
     return !!active && active !== window && !!active.gZenTreeTabs;
+  }
+
+  /**
+   * Shift+click on a tab's close button, or Shift+middle-click on a tab,
+   * closes the tab together with all its descendants. Zen ignores a shifted
+   * click on the close button and treats the shifted mousedown as a range
+   * selection, so both are swallowed here.
+   */
+  #onShiftClose(event) {
+    if (!event.shiftKey || event.altKey || event.getModifierState("Accel")) {
+      return false;
+    }
+    let tab = null;
+    if (event.button === 0) {
+      tab = event.target.closest?.(".tab-close-button")?.closest(".tabbrowser-tab");
+    } else if (event.button === 1) {
+      tab = event.target.closest?.(".tabbrowser-tab");
+    }
+    if (!tab || !this.tree.isNode(this.nodeOf(tab))) {
+      return false;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    if (event.type === "click") {
+      this.closeTree(this.nodeOf(tab));
+    }
+    return true;
   }
 
   #onTwistyMouse(event) {

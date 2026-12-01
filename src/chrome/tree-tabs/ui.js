@@ -27,7 +27,7 @@ function createTreeMenu(ctrl) {
   submenu.append(popup);
   const items = {
     toggle: { label: "Collapse Tree", run: n => ctrl.toggleCollapsed(n) },
-    closeTree: { label: "Close Tree", run: n => ctrl.closeTree(n) },
+    closeTree: { label: "Close Tree", key: "Shift+Click ×", run: n => ctrl.closeTree(n) },
     closeChildren: { label: "Close Children", run: n => ctrl.closeChildren(n) },
     sep1: null,
     nest: { label: "Nest Under Sibling Above", key: "Alt+Shift+→", run: n => ctrl.nestUnderSiblingAbove(n) },
