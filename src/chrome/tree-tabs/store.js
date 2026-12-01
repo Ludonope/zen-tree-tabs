@@ -6,18 +6,25 @@
 class Store {
   /** tab -> last persisted state string, to only write/broadcast changes. */
   #saved = new WeakMap();
+  /** Id a tab was saved under -> its id now, for tabs that came back with a new one. */
+  #renamed = new Map();
+  /** Reopened tab Zen hasn't given its new id yet -> the id it was saved under. */
+  #awaitingId = new WeakMap();
   #onRemoteChange;
 
-  /** @param onRemoteChange called when another window changed one of our tabs. */
+  /** @param onRemoteChange called when links changed outside a user action (another window, a reopened tab). */
   constructor(onRemoteChange) {
     this.#onRemoteChange = onRemoteChange;
   }
 
-  /** Serialized links of a tab ("" when it has none). */
+  /**
+   * Serialized links of a tab. It includes the tab's own id: a reopened tab
+   * gets a new one, and the saved id is how its children find it again.
+   */
   stateOf(tab) {
     const parent = tab.getAttribute(ATTR.parent);
     const collapsed = tab.hasAttribute(ATTR.collapsed);
-    return parent || collapsed ? JSON.stringify({ parent: parent || null, collapsed }) : "";
+    return JSON.stringify({ id: tab.id || null, parent: parent || null, collapsed });
   }
 
   #applyState(tab, value) {
@@ -25,12 +32,31 @@ class Store {
     try {
       state = value ? JSON.parse(value) : {};
     } catch {}
-    if (state.parent) {
-      tab.setAttribute(ATTR.parent, state.parent);
+    if (state.id && !tab.id) {
+      this.#awaitingId.set(tab, state.id);
+    }
+    this.#noteRenamed(tab, state.id);
+    const parent = state.parent && (this.#renamed.get(state.parent) ?? state.parent);
+    if (parent) {
+      tab.setAttribute(ATTR.parent, parent);
     } else {
       tab.removeAttribute(ATTR.parent);
     }
     tab.toggleAttribute(ATTR.collapsed, !!state.collapsed);
+  }
+
+  /** A tab saved as `savedId` now has another id: repoint the links to it. */
+  #noteRenamed(tab, savedId) {
+    if (!savedId || !tab.id || savedId === tab.id || document.getElementById(savedId)) {
+      return false;
+    }
+    this.#renamed.set(savedId, tab.id);
+    for (const t of gBrowser.tabs) {
+      if (t.getAttribute(ATTR.parent) === savedId) {
+        t.setAttribute(ATTR.parent, tab.id);
+      }
+    }
+    return true;
   }
 
   /** Reads a tab's links back from the session. */
@@ -48,6 +74,19 @@ class Store {
   }
 
   #persist(tab) {
+    if (!this.#saved.has(tab)) {
+      return; // not read yet (its TabOpen is still queued): writing now would wipe its saved links
+    }
+    if (this.#awaitingId.has(tab)) {
+      if (!tab.id) {
+        return; // the saved id is how its children find it, so keep it until the new one arrives
+      }
+      const savedId = this.#awaitingId.get(tab);
+      this.#awaitingId.delete(tab);
+      if (this.#noteRenamed(tab, savedId)) {
+        this.#onRemoteChange(); // links changed after this render: draw them
+      }
+    }
     const value = this.stateOf(tab);
     if (this.#saved.get(tab) === value) {
       return;
@@ -56,11 +95,7 @@ class Store {
     if (tab.closing) {
       return;
     }
-    if (value) {
-      SessionStore.setCustomTabValue(tab, STORE_KEY, value);
-    } else {
-      SessionStore.deleteCustomTabValue(tab, STORE_KEY);
-    }
+    SessionStore.setCustomTabValue(tab, STORE_KEY, value);
     for (const mirror of this.#mirrorsOf(tab)) {
       mirror.ownerDocument.defaultView.gZenTreeTabs.receiveState(mirror, value);
     }

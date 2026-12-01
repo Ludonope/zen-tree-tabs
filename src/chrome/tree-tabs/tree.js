@@ -150,6 +150,39 @@ class Tree {
     return [node, ...this.descendantsOf(node)];
   }
 
+  /** All descendants in tree order: each one directly followed by its own subtree. */
+  descendantsInTreeOrder(node) {
+    const children = new Map();
+    for (const n of this.allNodes()) {
+      const parent = this.parentOf(n);
+      if (parent) {
+        children.set(parent, [...(children.get(parent) ?? []), n]);
+      }
+    }
+    const result = [];
+    const seen = new Set([node]);
+    const visit = n => {
+      for (const child of children.get(n) ?? []) {
+        if (!seen.has(child)) {
+          seen.add(child);
+          result.push(child);
+          visit(child);
+        }
+      }
+    };
+    visit(node);
+    return result;
+  }
+
+  /** The top of `node`'s tree (the node itself when it has no parent). */
+  rootOf(node) {
+    let root = node;
+    for (let p = this.parentOf(root), i = 0; p && i < MAX_DEPTH_WALK; p = this.parentOf(p), i++) {
+      root = p;
+    }
+    return root;
+  }
+
   /** The closest earlier node with the same parent, or null. */
   previousSibling(node) {
     const parent = this.parentOf(node);
@@ -252,6 +285,14 @@ class Tree {
       gBrowser.moveTabsAfter(nodes, target);
     } finally {
       this.internalMoves--;
+    }
+  }
+
+  /** Moves `descendants` right after `node`, in their order, unless they already follow it. */
+  keepAfter(node, descendants) {
+    const inPlace = descendants.every((d, i) => this.nextNode(i ? descendants[i - 1] : node) === d);
+    if (!inPlace) {
+      this.moveNodesAfter(descendants, node);
     }
   }
 }

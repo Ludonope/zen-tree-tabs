@@ -42,4 +42,6 @@ const setDepthVar = (el, depth) => {
   }
 };
 
+const inTabOrder = (a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+
 const isSidebarExpanded = () => document.documentElement.getAttribute("zen-sidebar-expanded") === "true";

@@ -29,6 +29,7 @@ class ZenTreeTabs {
   #pendingOpens = new Set();
   #pendingMoves = new Set();
   #pendingGrouped = new Set();
+  #pendingRestored = new Set();
   #cleanups = [];
   #stopped = false;
 
@@ -121,6 +122,7 @@ class ZenTreeTabs {
         break;
       case "SSTabRestoring":
         this.store.restore(target);
+        this.#pendingRestored.add(target);
         this.scheduleFlush();
         break;
       case "mousedown":
@@ -193,10 +195,7 @@ class ZenTreeTabs {
       tree.setCollapsedAttr(node, false);
       descendants = [];
     } else if (descendants.length) {
-      const inPlace = descendants.every((d, i) => tree.nextNode(i ? descendants[i - 1] : node) === d);
-      if (!inPlace) {
-        tree.moveNodesAfter(descendants, node);
-      }
+      tree.keepAfter(node, descendants);
     }
 
     if (this.dnd.intent?.nodes.has(node)) {
@@ -215,6 +214,50 @@ class ZenTreeTabs {
       // For split groups this also gives every member the same parent, so
       // whichever tab survives the split keeps the group's place.
       tree.setParent(node, newParent);
+    }
+  }
+
+  /**
+   * Reopened tabs come back at their old index among all tabs, which scatters
+   * a tree and can drop it inside another one. Puts every tree a reopened tab
+   * belongs to back together, keeping its nodes' order.
+   */
+  #placeRestored(restored) {
+    const tree = this.tree;
+    const roots = new Set();
+    for (const node of restored) {
+      if (tree.isNode(node)) {
+        roots.add(tree.rootOf(node));
+      }
+    }
+    for (const root of [...roots].sort(inTabOrder)) {
+      if (restored.has(root)) {
+        this.#moveOutOfOtherTree(root);
+      }
+      const descendants = tree.descendantsInTreeOrder(root).filter(d => d.parentElement === root.parentElement);
+      tree.keepAfter(root, descendants);
+    }
+  }
+
+  /** If `root`'s tree sits between another tree's nodes, moves it to just after that tree. */
+  #moveOutOfOtherTree(root) {
+    const tree = this.tree;
+    const own = new Set(tree.subtreeOf(root));
+    const outside = step => {
+      let el = step(root);
+      while (el && own.has(el)) {
+        el = step(el);
+      }
+      return el;
+    };
+    const prev = outside(n => tree.previousNode(n));
+    const next = outside(n => tree.nextNode(n));
+    if (!prev || !next) {
+      return;
+    }
+    const host = tree.rootOf(prev);
+    if (tree.isAncestor(host, next)) {
+      tree.moveNodesAfter([root], tree.subtreeOf(host).at(-1));
     }
   }
 
@@ -264,6 +307,8 @@ class ZenTreeTabs {
       const opens = [...this.#pendingOpens];
       this.#pendingOpens.clear();
       for (const tab of opens) {
+        // A reopened tab arrives with its saved links: read them before anything writes.
+        this.store.restore(tab);
         this.store.pull(tab);
         this.#onTabOpen(tab);
       }
@@ -284,12 +329,18 @@ class ZenTreeTabs {
         }
       }
       this.#pendingMoves.clear();
-      const sorted = [...moved].sort((a, b) =>
-        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1
-      );
-      for (const node of sorted) {
+      for (const node of [...moved].sort(inTabOrder)) {
         this.#onNodeMoved(node);
       }
+
+      const restored = new Set();
+      for (const tab of this.#pendingRestored) {
+        if (tab.isConnected && !tab.closing) {
+          restored.add(this.nodeOf(tab));
+        }
+      }
+      this.#pendingRestored.clear();
+      this.#placeRestored(restored);
     } catch (e) {
       console.error("zen-tree-tabs: flush failed", e);
     }
@@ -373,11 +424,7 @@ class ZenTreeTabs {
     if (!tree.isNode(node) || !tree.parentOf(node)) {
       return;
     }
-    let root = node;
-    while (tree.parentOf(root)) {
-      root = tree.parentOf(root);
-    }
-    this.#moveSubtreeAfterTree(node, root);
+    this.#moveSubtreeAfterTree(node, tree.rootOf(node));
     tree.setParent(node, null);
     this.rebuild();
   }
