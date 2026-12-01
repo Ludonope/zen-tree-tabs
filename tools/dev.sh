@@ -31,5 +31,19 @@ EOF
 # Proxy file: loads the extension straight from the source directory.
 printf '%s' "$ROOT/src" > "$PROFILE/extensions/$EXT_ID"
 
-exec zen-browser --no-remote --profile "$PROFILE" --marionette -remote-allow-system-access -purgecaches "$@" \
+# zen-browser on Linux; the app bundle's binary on macOS. Override with ZEN_BIN.
+if [[ -z "${ZEN_BIN:-}" ]]; then
+  if command -v zen-browser >/dev/null; then
+    ZEN_BIN=zen-browser
+  elif [[ -x /Applications/Zen.app/Contents/MacOS/zen ]]; then
+    ZEN_BIN=/Applications/Zen.app/Contents/MacOS/zen
+  else
+    echo "Zen not found: set ZEN_BIN to the Zen executable" >&2
+    exit 1
+  fi
+fi
+
+# Newer Gecko only grants Marionette chrome access through this variable.
+export MOZ_REMOTE_ALLOW_SYSTEM_ACCESS=1
+exec "$ZEN_BIN" --no-remote --profile "$PROFILE" --marionette -remote-allow-system-access -purgecaches "$@" \
   >"$PROFILE/stdout.log" 2>&1
